@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { formatBytes } from './data.js';
+import { computeCameraFit, formatStats } from './stl-utils.js';
+import {
+  prepareStlGeometry, addStudioLights, createModelMaterial, createGroundGrid,
+} from './stl-scene.js';
 
-const triangleFormat = new Intl.NumberFormat('en-US');
-const dimensionFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
-
-function formatDimension(value) {
-  return dimensionFormat.format(Number(value.toFixed(1)));
+function prefersReducedMotion() {
+  return typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 export function createViewer({
@@ -28,38 +29,21 @@ export function createViewer({
   const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 1000);
   camera.position.set(4, 3, 5);
 
-  scene.add(new THREE.HemisphereLight(0xdbeafe, 0x0b0f14, 1.0));
-
-  const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
-  keyLight.position.set(5, 8, 6);
-  scene.add(keyLight);
-
-  const fillLight = new THREE.DirectionalLight(0x2dd4bf, 0.85);
-  fillLight.position.set(-6, -2, -4);
-  scene.add(fillLight);
-
-  const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.9);
-  rimLight.position.set(-4, 5, -6);
-  scene.add(rimLight);
+  addStudioLights(scene);
 
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
-  controls.autoRotate = true;
+  controls.autoRotate = !prefersReducedMotion();
   controls.autoRotateSpeed = 1.2;
   controls.screenSpacePanning = true;
 
-  const material = new THREE.MeshStandardMaterial({
-    color: 0xd7e0ea,
-    metalness: 0.15,
-    roughness: 0.55,
-  });
+  const material = createModelMaterial();
 
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
   mesh.visible = false;
   scene.add(mesh);
 
-  const loader = new STLLoader();
   const resizeObserver = new ResizeObserver(() => resize());
 
   let grid = null;
@@ -85,17 +69,6 @@ export function createViewer({
     grid = null;
   }
 
-  function buildGrid(box, sphereRadius) {
-    const size = Math.max(sphereRadius * 3.2, 1);
-    const helper = new THREE.GridHelper(size, 20, 0x2dd4bf, 0x3b4a5e);
-    helper.material.transparent = true;
-    helper.material.opacity = 0.32;
-    helper.material.depthWrite = false;
-    helper.position.y = box.min.y - sphereRadius * 0.02;
-    scene.add(helper);
-    return helper;
-  }
-
   function clearModel() {
     loaded = false;
     mesh.visible = false;
@@ -104,33 +77,18 @@ export function createViewer({
     removeGrid();
   }
 
-  function prepareGeometry(buffer) {
-    const geometry = loader.parse(buffer);
-    geometry.rotateX(-Math.PI / 2);
-    geometry.computeBoundingBox();
-    const center = geometry.boundingBox.getCenter(new THREE.Vector3());
-    geometry.translate(-center.x, -center.y, -center.z);
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
-    return geometry;
-  }
-
-  function fitCamera() {
-    const sphere = mesh.geometry.boundingSphere;
-    const radius = Math.max(sphere.radius, 0.001);
-
-    const halfFov = THREE.MathUtils.degToRad(camera.fov) / 2;
-    const distance = (radius / Math.sin(halfFov)) * 1.12;
+  function fitCamera(radius) {
+    const fit = computeCameraFit(radius, camera.fov);
     const direction = new THREE.Vector3(0.85, 0.58, 1.1).normalize();
 
-    camera.near = Math.max(distance / 100, 0.01);
-    camera.far = distance * 20;
-    camera.position.copy(direction.multiplyScalar(distance));
+    camera.near = fit.near;
+    camera.far = fit.far;
+    camera.position.copy(direction.multiplyScalar(fit.distance));
     camera.updateProjectionMatrix();
 
     controls.target.set(0, 0, 0);
-    controls.minDistance = radius * 0.45;
-    controls.maxDistance = radius * 9;
+    controls.minDistance = fit.minDistance;
+    controls.maxDistance = fit.maxDistance;
     controls.maxPolarAngle = Math.PI * 0.96;
     controls.update();
     controls.saveState();
@@ -210,7 +168,7 @@ export function createViewer({
     statusText.textContent = 'กำลังโหลดโมเดล…';
     stats.textContent = '';
     setWireframe(false);
-    setAutoRotate(true);
+    setAutoRotate(!prefersReducedMotion());
 
     try {
       const response = await fetch(model.file, { signal: controller.signal });
@@ -250,26 +208,23 @@ export function createViewer({
       if (token !== loadToken) return;
 
       statusText.textContent = 'กำลังเตรียมโมเดล 3D…';
-      const geometry = prepareGeometry(buffer);
+      const prepared = prepareStlGeometry(buffer);
       if (token !== loadToken) {
-        geometry.dispose();
+        prepared.geometry.dispose();
         return;
       }
 
       mesh.geometry.dispose();
-      mesh.geometry = geometry;
+      mesh.geometry = prepared.geometry;
       mesh.visible = true;
 
-      const sphere = geometry.boundingSphere;
       removeGrid();
-      grid = buildGrid(geometry.boundingBox, sphere.radius);
-      fitCamera();
+      grid = createGroundGrid(prepared.radius, prepared.geometry.boundingBox.min.y);
+      scene.add(grid);
+      fitCamera(prepared.radius);
       resize();
 
-      const triangles = geometry.attributes.position.count / 3;
-      const size = geometry.boundingBox.getSize(new THREE.Vector3());
-      const dims = [size.x, size.y, size.z].map(formatDimension).join(' × ');
-      stats.textContent = `${triangleFormat.format(triangles)} สามเหลี่ยม · ${dims} หน่วย (ตามไฟล์)`;
+      stats.textContent = formatStats(prepared.triangles, prepared.size);
 
       loaded = true;
       status.hidden = true;
