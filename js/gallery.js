@@ -1,7 +1,13 @@
 import { filterModels, collectTags } from './data.js';
 import { loadSite, applySiteChrome, showPageError } from './site.js';
 
-const state = { models: [], query: '', tag: null };
+const state = {
+  models: [],
+  query: '',
+  tag: null,
+  currentModel: null,
+  lastTrigger: null,
+};
 
 const elements = {
   gallery: document.getElementById('gallery'),
@@ -14,6 +20,28 @@ const elements = {
   clear: document.getElementById('clear-filters'),
   template: document.getElementById('card-template'),
 };
+
+const viewerEls = {
+  overlay: document.getElementById('viewer'),
+  panel: document.querySelector('#viewer .viewer-panel'),
+  title: document.getElementById('viewer-title'),
+  tags: document.getElementById('viewer-tags'),
+  close: document.getElementById('viewer-close'),
+  stage: document.getElementById('viewer-stage'),
+  canvas: document.getElementById('viewer-canvas'),
+  status: document.getElementById('viewer-status'),
+  statusText: document.getElementById('viewer-status-text'),
+  progressBar: document.getElementById('viewer-progress'),
+  errorBox: document.getElementById('viewer-error'),
+  errorText: document.getElementById('viewer-error-text'),
+  stats: document.getElementById('viewer-stats'),
+  toolbar: document.querySelector('#viewer .viewer-toolbar'),
+  download: document.getElementById('viewer-download'),
+  fullscreenLabel: document.getElementById('fullscreen-label'),
+};
+
+let viewer = null;
+let viewerImport = null;
 
 function fileName(path) {
   return path.split('/').pop();
@@ -57,6 +85,11 @@ function createCard(model) {
   const media = card.querySelector('.card-media');
   media.href = `?model=${encodeURIComponent(model.id)}`;
   media.setAttribute('aria-label', `ดู ${model.name} แบบ 3D`);
+  media.addEventListener('click', (event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openViewer(model, media);
+  });
 
   const cover = card.querySelector('.card-cover');
   const placeholder = card.querySelector('.card-placeholder');
@@ -98,6 +131,10 @@ function createCard(model) {
     date.hidden = true;
   }
 
+  const viewButton = card.querySelector('.card-view');
+  viewButton.addEventListener('click', () => openViewer(model, viewButton));
+  viewButton.setAttribute('aria-label', `ดู ${model.name} แบบ 3D`);
+
   const download = card.querySelector('.card-download');
   download.href = model.file;
   download.download = downloadName;
@@ -138,8 +175,203 @@ function clearFilters() {
   elements.search.focus();
 }
 
+/* 3D viewer overlay */
+
+function ensureViewer() {
+  if (viewer) return Promise.resolve(viewer);
+
+  if (!viewerImport) {
+    viewerImport = import('./viewer.js')
+      .then(({ createViewer }) => {
+        viewer = createViewer({
+          canvas: viewerEls.canvas,
+          stage: viewerEls.stage,
+          status: viewerEls.status,
+          statusText: viewerEls.statusText,
+          progressBar: viewerEls.progressBar,
+          errorBox: viewerEls.errorBox,
+          errorText: viewerEls.errorText,
+          stats: viewerEls.stats,
+        });
+        return viewer;
+      })
+      .finally(() => {
+        viewerImport = null;
+      });
+  }
+
+  return viewerImport;
+}
+
+function setPressed(action, pressed) {
+  const button = viewerEls.toolbar?.querySelector(`[data-action="${action}"]`);
+  if (button) button.setAttribute('aria-pressed', String(pressed));
+}
+
+function syncViewerButtons() {
+  const isFullscreen = document.fullscreenElement === viewerEls.stage;
+  setPressed('wireframe', viewer?.getWireframe() ?? false);
+  setPressed('rotate', viewer?.getAutoRotate() ?? true);
+  setPressed('fullscreen', isFullscreen);
+  if (viewerEls.fullscreenLabel) {
+    viewerEls.fullscreenLabel.textContent = isFullscreen ? 'ออกจากเต็มจอ' : 'เต็มจอ';
+  }
+}
+
+function resetViewerChrome() {
+  viewerEls.errorBox.hidden = true;
+  viewerEls.errorText.textContent = '';
+  viewerEls.status.hidden = false;
+  viewerEls.status.classList.remove('is-indeterminate');
+  viewerEls.progressBar.style.width = '0%';
+  viewerEls.statusText.textContent = 'กำลังโหลดโมเดล…';
+  viewerEls.stats.textContent = '';
+}
+
+function showViewerFailure(message) {
+  viewerEls.status.hidden = true;
+  viewerEls.errorBox.hidden = false;
+  viewerEls.errorText.textContent = message;
+}
+
+async function openViewer(model, trigger) {
+  if (!viewerEls.overlay) return;
+
+  state.currentModel = model;
+  state.lastTrigger = trigger && trigger !== document.body ? trigger : null;
+
+  viewerEls.title.textContent = model.name;
+  viewerEls.tags.replaceChildren();
+  for (const tag of model.tags) {
+    const span = document.createElement('span');
+    span.className = 'tag';
+    span.textContent = `#${tag}`;
+    viewerEls.tags.append(span);
+  }
+  viewerEls.tags.hidden = model.tags.length === 0;
+
+  const downloadName = fileName(model.file);
+  viewerEls.download.href = model.file;
+  viewerEls.download.download = downloadName;
+  viewerEls.download.setAttribute('aria-label', `ดาวน์โหลด ${model.name} (${downloadName})`);
+
+  resetViewerChrome();
+  viewerEls.overlay.hidden = false;
+  document.documentElement.classList.add('viewer-open');
+  document.body.classList.add('viewer-open');
+  history.replaceState(null, '', `${location.pathname}?model=${encodeURIComponent(model.id)}`);
+  viewerEls.close.focus();
+
+  try {
+    const activeViewer = await ensureViewer();
+    if (state.currentModel !== model) return;
+    syncViewerButtons();
+    await activeViewer.loadModel(model);
+    if (state.currentModel === model) syncViewerButtons();
+  } catch (error) {
+    console.error(error);
+    if (state.currentModel === model) {
+      showViewerFailure(`แสดงโมเดล 3D ไม่ได้: ${error?.message || 'เบราว์เซอร์อาจไม่รองรับ WebGL'}`);
+    }
+  }
+}
+
+function closeViewer() {
+  if (!viewerEls.overlay || viewerEls.overlay.hidden) return;
+
+  viewer?.unload();
+  viewerEls.overlay.hidden = true;
+  document.documentElement.classList.remove('viewer-open');
+  document.body.classList.remove('viewer-open');
+  if (document.fullscreenElement) {
+    document.exitFullscreen?.().catch(() => {});
+  }
+
+  state.currentModel = null;
+  if (location.search) history.replaceState(null, '', location.pathname);
+
+  const trigger = state.lastTrigger;
+  state.lastTrigger = null;
+  if (trigger && document.contains(trigger)) trigger.focus();
+  else elements.search?.focus();
+}
+
+function handleToolbarClick(event) {
+  const button = event.target.closest('[data-action]');
+  if (!button || !viewer) return;
+
+  const { action } = button.dataset;
+  if (action === 'reset') {
+    viewer.resetView();
+  } else if (action === 'wireframe') {
+    setPressed('wireframe', viewer.setWireframe(!viewer.getWireframe()));
+  } else if (action === 'rotate') {
+    setPressed('rotate', viewer.setAutoRotate(!viewer.getAutoRotate()));
+  } else if (action === 'fullscreen') {
+    viewer.toggleFullscreen().then(syncViewerButtons);
+  }
+}
+
+function handleKeydown(event) {
+  if (!viewerEls.overlay || viewerEls.overlay.hidden) return;
+
+  if (event.key === 'Escape') {
+    if (document.fullscreenElement) return;
+    event.preventDefault();
+    closeViewer();
+    return;
+  }
+
+  if (event.key !== 'Tab') return;
+
+  const scope = document.fullscreenElement === viewerEls.stage ? viewerEls.stage : viewerEls.panel;
+  const focusable = [...scope.querySelectorAll('button:not([disabled]), a[href]')]
+    .filter((element) => !element.hidden && element.offsetParent !== null);
+  if (focusable.length === 0) return;
+
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  const active = document.activeElement;
+
+  if (!scope.contains(active)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  } else if (event.shiftKey && active === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && active === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+function setupViewer() {
+  if (!viewerEls.overlay) return;
+
+  viewerEls.close.addEventListener('click', closeViewer);
+  viewerEls.overlay.addEventListener('click', (event) => {
+    if (event.target.closest('[data-close]')) closeViewer();
+  });
+  viewerEls.toolbar.addEventListener('click', handleToolbarClick);
+  document.addEventListener('keydown', handleKeydown);
+  document.addEventListener('fullscreenchange', () => {
+    if (!viewerEls.overlay.hidden) syncViewerButtons();
+  });
+}
+
+function openRequestedModel() {
+  const requested = new URLSearchParams(location.search).get('model');
+  if (!requested) return;
+
+  const model = state.models.find((item) => item.id === requested);
+  if (model) openViewer(model, null);
+  else history.replaceState(null, '', location.pathname);
+}
+
 async function init() {
   if (!elements.gallery || !elements.template) return;
+
+  setupViewer();
 
   elements.tags.addEventListener('click', (event) => {
     const chip = event.target.closest('.chip');
@@ -163,6 +395,7 @@ async function init() {
     state.models = models;
     renderTags();
     render();
+    openRequestedModel();
   } catch (error) {
     showPageError(error);
   }
