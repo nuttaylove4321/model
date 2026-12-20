@@ -42,6 +42,7 @@ export function createPreviewManager({ gallery }) {
   let rendererWidth = 0;
   let rendererHeight = 0;
   let visibleEntry = null;
+  let paused = document.body.classList.contains('viewer-open');
 
   function hasActiveLoaded() {
     for (const entry of entries.values()) {
@@ -51,7 +52,7 @@ export function createPreviewManager({ gallery }) {
   }
 
   function schedule() {
-    if (rafId || !hasActiveLoaded()) return;
+    if (paused || rafId || !hasActiveLoaded()) return;
     rafId = requestAnimationFrame(tick);
   }
 
@@ -120,8 +121,43 @@ export function createPreviewManager({ gallery }) {
     }
   }
 
+  function abortPendingLoad(entry) {
+    if (!entry.loading && !entry.controller) return;
+    entry.loadToken += 1;
+    entry.controller?.abort();
+    entry.controller = null;
+    entry.loading = false;
+    entry.needsRender = false;
+    if (!entry.loaded) entry.status.hidden = true;
+  }
+
+  function pause() {
+    if (paused) return;
+    paused = true;
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    for (const entry of entries.values()) abortPendingLoad(entry);
+  }
+
+  function resume() {
+    if (!paused) return;
+    paused = false;
+
+    for (const entry of entries.values()) {
+      if (!entry.active || !entry.stage.isConnected) continue;
+      if (entry.loaded) {
+        entry.needsRender = true;
+      } else if (!entry.loading && !entry.failed) {
+        startLoad(entry);
+      }
+    }
+    schedule();
+  }
+
   async function startLoad(entry) {
-    if (entry.loaded || entry.loading || entry.failed) return;
+    if (paused || entry.loaded || entry.loading || entry.failed) return;
 
     entry.loading = true;
     const controller = new AbortController();
@@ -243,6 +279,7 @@ export function createPreviewManager({ gallery }) {
       loaded: false,
       loading: false,
       failed: false,
+      detached: false,
       needsRender: false,
       controller: null,
       loadToken: 0,
@@ -279,6 +316,7 @@ export function createPreviewManager({ gallery }) {
         if (entry.active) continue;
         entry.active = true;
         entry.needsRender = true;
+        if (paused) continue;
         if (entry.loaded) {
           schedule();
         } else if (!entry.loading && !entry.failed) {
@@ -301,54 +339,60 @@ export function createPreviewManager({ gallery }) {
 
   function tick() {
     rafId = 0;
+    if (paused) return;
+    if (document.body.classList.contains('viewer-open')) {
+      pause();
+      return;
+    }
     if (!hasActiveLoaded()) return;
 
-    if (!document.body.classList.contains('viewer-open')) {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let keepAnimating = false;
 
-      for (const entry of entries.values()) {
-        if (!entry.active || !entry.loaded || !entry.stage.isConnected) continue;
+    for (const entry of entries.values()) {
+      if (!entry.active || !entry.loaded || !entry.stage.isConnected) continue;
 
-        if (entry.controls.update()) entry.needsRender = true;
-        if (!entry.needsRender) continue;
+      const moved = entry.controls.update();
+      if (moved) entry.needsRender = true;
+      if (moved || entry.controls.autoRotate) keepAnimating = true;
+      if (!entry.needsRender) continue;
 
-        const cssWidth = entry.stage.clientWidth;
-        const cssHeight = entry.stage.clientHeight;
-        if (cssWidth <= 0 || cssHeight <= 0) continue;
+      const cssWidth = entry.stage.clientWidth;
+      const cssHeight = entry.stage.clientHeight;
+      if (cssWidth <= 0 || cssHeight <= 0) continue;
 
-        const pxWidth = Math.max(1, Math.round(cssWidth * dpr));
-        const pxHeight = Math.max(1, Math.round(cssHeight * dpr));
+      const pxWidth = Math.max(1, Math.round(cssWidth * dpr));
+      const pxHeight = Math.max(1, Math.round(cssHeight * dpr));
 
-        if (entry.canvas.width !== pxWidth || entry.canvas.height !== pxHeight) {
-          entry.canvas.width = pxWidth;
-          entry.canvas.height = pxHeight;
-        }
-
-        entry.camera.aspect = pxWidth / pxHeight;
-        entry.camera.updateProjectionMatrix();
-
-        if (rendererWidth !== pxWidth || rendererHeight !== pxHeight) {
-          renderer.setSize(pxWidth, pxHeight, false);
-          rendererWidth = pxWidth;
-          rendererHeight = pxHeight;
-        }
-
-        if (visibleEntry !== entry) {
-          if (visibleEntry?.mesh) visibleEntry.mesh.visible = false;
-          if (visibleEntry?.grid) visibleEntry.grid.visible = false;
-          entry.mesh.visible = true;
-          entry.grid.visible = true;
-          visibleEntry = entry;
-        }
-
-        renderer.render(scene, entry.camera);
-        entry.ctx.clearRect(0, 0, pxWidth, pxHeight);
-        entry.ctx.drawImage(offscreen, 0, 0, pxWidth, pxHeight);
-        entry.needsRender = false;
+      if (entry.canvas.width !== pxWidth || entry.canvas.height !== pxHeight) {
+        entry.canvas.width = pxWidth;
+        entry.canvas.height = pxHeight;
       }
+
+      entry.camera.aspect = pxWidth / pxHeight;
+      entry.camera.updateProjectionMatrix();
+
+      if (rendererWidth !== pxWidth || rendererHeight !== pxHeight) {
+        renderer.setSize(pxWidth, pxHeight, false);
+        rendererWidth = pxWidth;
+        rendererHeight = pxHeight;
+      }
+
+      if (visibleEntry !== entry) {
+        if (visibleEntry?.mesh) visibleEntry.mesh.visible = false;
+        if (visibleEntry?.grid) visibleEntry.grid.visible = false;
+        entry.mesh.visible = true;
+        entry.grid.visible = true;
+        visibleEntry = entry;
+      }
+
+      renderer.render(scene, entry.camera);
+      entry.ctx.clearRect(0, 0, pxWidth, pxHeight);
+      entry.ctx.drawImage(offscreen, 0, 0, pxWidth, pxHeight);
+      entry.needsRender = false;
     }
 
-    schedule();
+    if (keepAnimating) schedule();
   }
 
   function sync() {
@@ -358,7 +402,16 @@ export function createPreviewManager({ gallery }) {
       const card = stage.closest('.card');
       if (!card?.dataset.modelId || !card.dataset.file) continue;
       currentStages.add(stage);
-      if (entries.has(stage)) continue;
+
+      const existing = entries.get(stage);
+      if (existing) {
+        if (existing.detached) {
+          existing.detached = false;
+          observer.unobserve(stage);
+          observer.observe(stage);
+        }
+        continue;
+      }
 
       const entry = createEntry(stage, card);
       if (!entry) continue;
@@ -368,9 +421,12 @@ export function createPreviewManager({ gallery }) {
     }
 
     for (const [stage, entry] of entries) {
-      if (!currentStages.has(stage) && entry.active) deactivate(entry);
+      if (!currentStages.has(stage)) {
+        if (entry.active) deactivate(entry);
+        entry.detached = true;
+      }
     }
   }
 
-  return { sync };
+  return { sync, pause, resume };
 }

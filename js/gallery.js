@@ -174,7 +174,7 @@ function createCard(model) {
       cover.hidden = true;
       cover.dataset.failed = 'true';
       cover.removeAttribute('src');
-      placeholder.hidden = false;
+      if (!card.classList.contains('has-3d')) placeholder.hidden = false;
     }, { once: true });
     cover.src = model.cover;
   }
@@ -222,6 +222,8 @@ function render() {
     if (!card) {
       card = createCard(model);
       cardCache.set(model.id, card);
+    } else if (previewFailed) {
+      setCardFallback(card);
     }
     fragment.append(card);
   }
@@ -336,6 +338,7 @@ async function openViewer(model, trigger) {
 
   resetViewerChrome();
   syncViewerButtons();
+  previewManager?.pause();
   viewerEls.overlay.hidden = false;
   document.documentElement.classList.add('viewer-open');
   document.body.classList.add('viewer-open');
@@ -363,6 +366,7 @@ function closeViewer() {
   viewerEls.overlay.hidden = true;
   document.documentElement.classList.remove('viewer-open');
   document.body.classList.remove('viewer-open');
+  previewManager?.resume();
   if (document.fullscreenElement) {
     document.exitFullscreen?.().catch(() => {});
   }
