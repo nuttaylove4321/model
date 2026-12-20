@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import {
   parseModelsJson, normalizeData, sortModels, filterModels, collectTags, formatBytes,
 } from '../js/data.js';
@@ -96,4 +97,11 @@ test('formatBytes formats sizes and rejects invalid values', () => {
 
 test('parseModelsJson throws a Thai error on invalid JSON', () => {
   assert.throws(() => parseModelsJson('{bad'), /models\.json/);
+});
+
+test('bundled data/models.json is valid', async () => {
+  const raw = parseModelsJson(await readFile(new URL('../data/models.json', import.meta.url), 'utf8'));
+  const { models, warnings } = normalizeData(raw);
+  assert.equal(warnings.length, 0);
+  assert.ok(models.some((m) => m.id === 'sample-cube'));
 });
