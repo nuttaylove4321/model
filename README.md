@@ -32,7 +32,7 @@ stl-showcase/
 │  ├─ viewer.js          ← ฉาก Three.js, OrbitControls, fullscreen, progress
 │  └─ downloads.js       ← ตารางดาวน์โหลด + ขนาดไฟล์
 ├─ data/models.json      ← เนื้อหาทั้งหมดของเว็บ (แก้ที่นี่)
-├─ models/sample-cube.stl← ไฟล์ STL ตัวอย่าง (ลบได้)
+├─ models/               ← ไฟล์ STL ทั้งหมด (.stl)
 ├─ covers/               ← รูปปกโมเดล (ไม่บังคับ)
 ├─ scripts/serve.mjs     ← เซิร์ฟเวอร์ทดสอบในเครื่อง (ไม่มี dependency)
 ├─ tests/                ← เทสต์ด้วย node --test
@@ -105,7 +105,6 @@ stl-showcase/
 
 - **แก้ไข:** แก้ข้อความในรายการนั้นใน `data/models.json` (เช่น เปลี่ยนชื่อ เพิ่มแท็ก เปลี่ยนคำอธิบาย) แล้ว Commit
 - **ลบ:** ลบรายการใน `models` ออก (ระวังไม่ให้เหลือจุลภาคเกิน) แล้วลบไฟล์ `.stl` และรูปปก (ถ้ามี) ในโฟลเดอร์ `models/` / `covers/` ได้เลย
-- **ลบโมเดลตัวอย่าง:** ตัวอย่าง `sample-cube` อยู่ใน `data/models.json` (`"id": "sample-cube"`) และไฟล์ `models/sample-cube.stl` ลบออกได้ทั้งคู่เมื่อพร้อม
 
 ## ตั้งชื่อเว็บ คำโปรย และผู้เขียน
 

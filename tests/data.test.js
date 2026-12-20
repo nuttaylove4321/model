@@ -103,5 +103,5 @@ test('bundled data/models.json is valid', async () => {
   const raw = parseModelsJson(await readFile(new URL('../data/models.json', import.meta.url), 'utf8'));
   const { models, warnings } = normalizeData(raw);
   assert.equal(warnings.length, 0);
-  assert.ok(models.some((m) => m.id === 'sample-cube'));
+  assert.ok(models.length > 0);
 });

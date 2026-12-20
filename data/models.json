@@ -11,17 +11,6 @@
   },
   "models": [
     {
-      "id": "sample-cube",
-      "name": "Sample Cube",
-      "description": "โมเดลตัวอย่างสำหรับเริ่มต้น — ลบออกได้เมื่อพร้อม",
-      "file": "models/sample-cube.stl",
-      "cover": null,
-      "tags": [
-        "ตัวอย่าง"
-      ],
-      "date": "2026-12-20"
-    },
-    {
       "id": "armor-01",
       "name": "ARMOR 01",
       "description": "ชิ้นส่วนเกราะ ARMOR 01 (ARMOR_01.stl)",
