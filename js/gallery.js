@@ -42,6 +42,15 @@ const viewerEls = {
 
 let viewer = null;
 let viewerImport = null;
+let previewManager = null;
+let previewImport = null;
+let previewFailed = false;
+const cardCache = new Map();
+
+function prefersReducedMotion() {
+  return typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 
 function fileName(path) {
   return path.split('/').pop();
@@ -78,18 +87,79 @@ function syncTags() {
   }
 }
 
+function setCardFallback(card) {
+  const canvas = card.querySelector('.card-canvas');
+  const status = card.querySelector('.preview-status');
+  const stats = card.querySelector('.card-stats');
+  const fallback = card.querySelector('.preview-fallback');
+  if (canvas) canvas.hidden = true;
+  if (status) status.hidden = true;
+  if (stats) stats.hidden = true;
+  if (fallback) fallback.hidden = false;
+  card.classList.remove('has-3d');
+}
+
+function applyPreviewFailure() {
+  for (const card of elements.gallery.querySelectorAll('.card')) setCardFallback(card);
+}
+
+function ensurePreview() {
+  if (previewManager || previewImport || previewFailed || state.models.length === 0) return;
+
+  previewImport = import('./preview.js')
+    .then(({ createPreviewManager }) => {
+      previewManager = createPreviewManager({ gallery: elements.gallery });
+      previewManager.sync();
+    })
+    .catch((error) => {
+      console.warn('แสดงตัวอย่าง 3D ในการ์ดไม่ได้', error);
+      previewFailed = true;
+      previewManager = null;
+      applyPreviewFailure();
+    })
+    .finally(() => {
+      previewImport = null;
+    });
+}
+
 function createCard(model) {
   const card = elements.template.content.firstElementChild.cloneNode(true);
   const downloadName = fileName(model.file);
 
+  card.dataset.modelId = model.id;
+  card.dataset.file = model.file;
+  card.dataset.modelName = model.name;
+
+  const viewButton = card.querySelector('.card-view');
+  viewButton.addEventListener('click', () => openViewer(model, viewButton));
+  viewButton.setAttribute('aria-label', `ดู ${model.name} แบบเต็ม`);
+
   const media = card.querySelector('.card-media');
-  media.href = `?model=${encodeURIComponent(model.id)}`;
-  media.setAttribute('aria-label', `ดู ${model.name} แบบ 3D`);
-  media.addEventListener('click', (event) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    openViewer(model, media);
+  let pointerId = null;
+  let startX = 0;
+  let startY = 0;
+  let dragged = false;
+
+  media.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    pointerId = event.pointerId;
+    startX = event.clientX;
+    startY = event.clientY;
+    dragged = false;
   });
+  media.addEventListener('pointermove', (event) => {
+    if (event.pointerId !== pointerId) return;
+    if (Math.hypot(event.clientX - startX, event.clientY - startY) > 6) dragged = true;
+  });
+  const finishPointer = (event, cancelled) => {
+    if (event.pointerId !== pointerId) return;
+    const isClick = !cancelled && !dragged;
+    pointerId = null;
+    dragged = false;
+    if (isClick) openViewer(model, viewButton);
+  };
+  media.addEventListener('pointerup', (event) => finishPointer(event, false));
+  media.addEventListener('pointercancel', (event) => finishPointer(event, true));
 
   const cover = card.querySelector('.card-cover');
   const placeholder = card.querySelector('.card-placeholder');
@@ -102,6 +172,7 @@ function createCard(model) {
     cover.alt = `รูปปก ${model.name}`;
     cover.addEventListener('error', () => {
       cover.hidden = true;
+      cover.dataset.failed = 'true';
       cover.removeAttribute('src');
       placeholder.hidden = false;
     }, { once: true });
@@ -131,14 +202,12 @@ function createCard(model) {
     date.hidden = true;
   }
 
-  const viewButton = card.querySelector('.card-view');
-  viewButton.addEventListener('click', () => openViewer(model, viewButton));
-  viewButton.setAttribute('aria-label', `ดู ${model.name} แบบ 3D`);
-
   const download = card.querySelector('.card-download');
   download.href = model.file;
   download.download = downloadName;
   download.setAttribute('aria-label', `ดาวน์โหลด ${model.name} (${downloadName})`);
+
+  if (previewFailed) setCardFallback(card);
 
   return card;
 }
@@ -148,7 +217,14 @@ function render() {
   elements.count.textContent = `${visible.length} โมเดล`;
 
   const fragment = document.createDocumentFragment();
-  for (const model of visible) fragment.append(createCard(model));
+  for (const model of visible) {
+    let card = cardCache.get(model.id);
+    if (!card) {
+      card = createCard(model);
+      cardCache.set(model.id, card);
+    }
+    fragment.append(card);
+  }
   elements.gallery.replaceChildren(fragment);
 
   const isEmpty = visible.length === 0;
@@ -164,6 +240,9 @@ function render() {
       : 'ลองเปลี่ยนคำค้นหรือเลือกแท็กอื่นดูอีกครั้ง';
     elements.clear.hidden = hasNoModels;
   }
+
+  if (previewManager) previewManager.sync();
+  else ensurePreview();
 }
 
 function clearFilters() {
@@ -211,7 +290,7 @@ function setPressed(action, pressed) {
 function syncViewerButtons() {
   const isFullscreen = document.fullscreenElement === viewerEls.stage;
   setPressed('wireframe', viewer?.getWireframe() ?? false);
-  setPressed('rotate', viewer?.getAutoRotate() ?? true);
+  setPressed('rotate', viewer?.getAutoRotate() ?? !prefersReducedMotion());
   setPressed('fullscreen', isFullscreen);
   if (viewerEls.fullscreenLabel) {
     viewerEls.fullscreenLabel.textContent = isFullscreen ? 'ออกจากเต็มจอ' : 'เต็มจอ';
@@ -256,6 +335,7 @@ async function openViewer(model, trigger) {
   viewerEls.download.setAttribute('aria-label', `ดาวน์โหลด ${model.name} (${downloadName})`);
 
   resetViewerChrome();
+  syncViewerButtons();
   viewerEls.overlay.hidden = false;
   document.documentElement.classList.add('viewer-open');
   document.body.classList.add('viewer-open');

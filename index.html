@@ -137,11 +137,19 @@
 
   <template id="card-template">
     <article class="card">
-      <a class="card-media" href="#">
+      <div class="card-media">
+        <canvas class="card-canvas" aria-hidden="true" hidden></canvas>
         <img class="card-cover" alt="" loading="lazy" decoding="async" hidden>
         <span class="card-placeholder" aria-hidden="true"><span class="monogram"></span></span>
-      </a>
+        <div class="preview-status" aria-hidden="true" hidden>
+          <span class="spinner preview-spinner" aria-hidden="true"></span>
+          <span class="preview-status-text"></span>
+          <div class="preview-progress"><div class="preview-progress-bar"></div></div>
+        </div>
+        <p class="preview-fallback" hidden>แสดง 3D ไม่ได้</p>
+      </div>
       <div class="card-body">
+        <p class="card-stats" hidden></p>
         <div class="card-head">
           <h3 class="card-title"></h3>
           <time class="card-date"></time>
@@ -150,8 +158,8 @@
         <div class="card-tags"></div>
         <div class="card-actions">
           <button class="btn btn-primary card-view" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>
-            ดู 3D
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>
+            ขยาย
           </button>
           <a class="btn btn-ghost card-download" download>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7.5 11 4.5 4.5L16.5 11"/><path d="M5 20h14"/></svg>
