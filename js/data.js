@@ -3,6 +3,7 @@ const ID_PATTERN = /^[a-z0-9-]+$/;
 const STL_PATTERN = /\.stl$/i;
 const IMAGE_PATTERN = /\.(jpe?g|png|webp|avif)$/i;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const URL_RESERVED_PATTERN = /[#?%]/;
 
 function isNonEmptyString(value) {
   return typeof value === 'string' && value.trim().length > 0;
@@ -12,6 +13,7 @@ function isSafeRelativePath(value) {
   if (!isNonEmptyString(value)) return false;
   const path = value.trim();
   if (path.startsWith('/') || path.startsWith('\\')) return false;
+  if (URL_RESERVED_PATTERN.test(path)) return false;
   return !path.split(/[\\/]/).some((segment) => segment === '..');
 }
 
@@ -183,9 +185,15 @@ export function formatBytes(bytes) {
     unit += 1;
   }
 
+  let rounded = unit === 0 ? Math.round(value) : Math.round(value * 10) / 10;
+  if (rounded >= 1024 && unit < units.length - 1) {
+    unit += 1;
+    rounded = Math.round((rounded / 1024) * 10) / 10;
+  }
+
   const formatted = unit === 0
-    ? String(Math.round(value))
-    : new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(value);
+    ? String(rounded)
+    : new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(rounded);
 
   return `${formatted} ${units[unit]}`;
 }

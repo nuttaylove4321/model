@@ -56,6 +56,30 @@ test('normalizeData drops invalid optional fields but keeps the model', () => {
   assert.ok(warnings.length >= 3);
 });
 
+test('normalizeData rejects URL-reserved characters in file and cover paths', () => {
+  const { models, warnings } = normalizeData({ models: [
+    { id: 'hash', name: 'Hash', file: 'models/a#b.stl' },
+    { id: 'query', name: 'Query', file: 'models/a?b.stl' },
+    { id: 'percent', name: 'Percent', file: 'models/a%20b.stl' },
+    { id: 'space', name: 'Space', file: 'models/a b.stl', cover: 'covers/a b.jpg' },
+  ] });
+  assert.deepEqual(models.map((m) => m.id), ['space']);
+  assert.equal(models[0].file, 'models/a b.stl');
+  assert.equal(models[0].cover, 'covers/a b.jpg');
+  assert.ok(warnings.length >= 3);
+});
+
+test('normalizeData validates real calendar leap days only', () => {
+  const { models, warnings } = normalizeData({ models: [
+    { id: 'bad-leap', name: 'Bad leap', file: 'models/a.stl', date: '2026-02-29' },
+    { id: 'good-leap', name: 'Good leap', file: 'models/b.stl', date: '2024-02-29' },
+  ] });
+  assert.deepEqual(models.map((m) => m.id), ['bad-leap', 'good-leap']);
+  assert.equal(models[0].date, null);
+  assert.equal(models[1].date, '2024-02-29');
+  assert.equal(warnings.length, 1);
+});
+
 test('normalizeData handles a missing models array', () => {
   const { models, warnings } = normalizeData({});
   assert.deepEqual(models, []);
@@ -81,6 +105,7 @@ test('filterModels matches name, description, and tags, case-insensitively', () 
   assert.deepEqual(filterModels(models, { query: 'กลไก', tag: null }).map((m) => m.id), ['a']);
   assert.deepEqual(filterModels(models, { query: '', tag: 'บ้าน' }).map((m) => m.id), ['b']);
   assert.deepEqual(filterModels(models, { query: 'zzz', tag: null }), []);
+  assert.deepEqual(filterModels(models, { query: 'gear', tag: 'บ้าน' }), []);
 });
 
 test('collectTags returns unique tags sorted', () => {
@@ -93,6 +118,10 @@ test('formatBytes formats sizes and rejects invalid values', () => {
   assert.equal(formatBytes(4.2 * 1024 * 1024), '4.2 MB');
   assert.equal(formatBytes(Number.NaN), '—');
   assert.equal(formatBytes(-1), '—');
+  assert.equal(formatBytes(1023.6), '1 KB');
+  assert.equal(formatBytes(1023.4), '1023 B');
+  assert.equal(formatBytes(1024 * 1024 - 1), '1 MB');
+  assert.equal(formatBytes(1024 ** 3 - 1), '1 GB');
 });
 
 test('parseModelsJson throws a Thai error on invalid JSON', () => {
