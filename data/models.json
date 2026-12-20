@@ -3,7 +3,11 @@
     "title": "STL ของฉัน",
     "subtitle": "รวมโมเดล 3D ที่ผมสร้างและพิมพ์เอง",
     "author": "NaNu",
-    "repo": { "owner": "", "name": "", "branch": "main" }
+    "repo": {
+      "owner": "",
+      "name": "",
+      "branch": "main"
+    }
   },
   "models": [
     {
@@ -12,8 +16,54 @@
       "description": "โมเดลตัวอย่างสำหรับเริ่มต้น — ลบออกได้เมื่อพร้อม",
       "file": "models/sample-cube.stl",
       "cover": null,
-      "tags": ["ตัวอย่าง"],
+      "tags": [
+        "ตัวอย่าง"
+      ],
       "date": "2026-12-20"
+    },
+    {
+      "id": "armor-01",
+      "name": "ARMOR 01",
+      "description": "ชิ้นส่วนเกราะ ARMOR 01 (ARMOR_01.stl)",
+      "file": "models/armor-01.stl",
+      "cover": null,
+      "tags": [
+        "เกราะ"
+      ],
+      "date": "2026-12-17"
+    },
+    {
+      "id": "armor-02",
+      "name": "ARMOR 02",
+      "description": "ชิ้นส่วนเกราะ ARMOR 02 (ARMOR_02.stl)",
+      "file": "models/armor-02.stl",
+      "cover": null,
+      "tags": [
+        "เกราะ"
+      ],
+      "date": "2026-12-17"
+    },
+    {
+      "id": "armor-03",
+      "name": "ARMOR 03",
+      "description": "ชิ้นส่วนเกราะ ARMOR 03 (ARMOR_03.stl)",
+      "file": "models/armor-03.stl",
+      "cover": null,
+      "tags": [
+        "เกราะ"
+      ],
+      "date": "2026-12-18"
+    },
+    {
+      "id": "armor-04",
+      "name": "ARMOR 04",
+      "description": "ชิ้นส่วนเกราะ ARMOR 04 (ARMOR_04.stl)",
+      "file": "models/armor-04.stl",
+      "cover": null,
+      "tags": [
+        "เกราะ"
+      ],
+      "date": "2026-12-18"
     }
   ]
 }
